@@ -1,26 +1,27 @@
 {
   "name": "jobintel",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
-  "directories": {
-    "lib": "lib"
-  },
+  "version": "1.1.0",
+  "description": "Live LinkedIn job intelligence \u2014 resumable guest-API crawler with a streaming UI, strict title relevance and CSV/JSON/PDF export.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "test": "node lib/verify-relevance.mjs && node lib/verify-freshness.mjs && node lib/verify-workplace.mjs && node lib/verify-seniority.mjs && node lib/verify-queryplan.mjs && node lib/verify-governor.mjs && node lib/verify-export.mjs && node lib/verify.mjs",
     "test:engine": "node lib/test-engine.mjs",
-    "test": "node lib/verify.mjs && node lib/verify-freshness.mjs && node lib/verify-workplace.mjs && node lib/verify-relevance.mjs",
     "test:live": "node lib/verify-live.mjs"
   },
-  "keywords": [],
+  "keywords": [
+    "jobs",
+    "linkedin",
+    "scraper",
+    "nextjs",
+    "vercel"
+  ],
   "type": "module",
   "dependencies": {
     "geist": "^1.9.2",
     "next": "^15.5.29",
-    "next-themes": "^0.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

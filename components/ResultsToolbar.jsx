@@ -1,26 +1,32 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { effectiveSeniority } from '@/lib/seniority';
+import { workplaceOf, WORKPLACE_LABEL } from '@/lib/workplace';
 
-
-export function Toolbar({ jobs, total, keyword, onExport, rejected }) {
+export function Toolbar({ jobs, total, keyword, onExport, rejected, fetched }) {
   return (
     <div className="card flex flex-wrap items-center gap-2 px-4 py-3">
-      <div className="mr-auto flex min-w-0 items-baseline gap-2">
+      <div className="mr-auto flex min-w-0 flex-wrap items-baseline gap-2">
         <h2 className="text-sm font-semibold text-ink-900">Results</h2>
         <span className="font-mono text-2xs text-ink-400">
           {jobs.length}
           {total ? ` / ${total}` : ''}
         </span>
         {keyword ? (
-          <span className="hidden max-w-[220px] truncate rounded-full bg-surface-100 px-2 py-0.5 text-2xs text-ink-500 sm:inline">
+          <span className="hidden max-w-[200px] truncate rounded-full bg-surface-100 px-2 py-0.5 text-2xs text-ink-500 sm:inline">
             {keyword}
+          </span>
+        ) : null}
+        {fetched ? (
+          <span className="text-2xs text-ink-300" title="Postings scanned vs postings that matched">
+            {fetched} scanned
           </span>
         ) : null}
         {rejected ? (
           <span
             className="rounded-full bg-amber-50 px-2 py-0.5 text-2xs text-amber-700"
-            title="LinkedIn returned these for the keyword, but their titles do not match the role"
+            title="Postings LinkedIn returned for these keywords whose titles do not describe the role"
           >
             {rejected} off-topic hidden
           </span>
@@ -42,15 +48,54 @@ export function Toolbar({ jobs, total, keyword, onExport, rejected }) {
       >
         JSON
       </button>
+      <button
+        type="button"
+        onClick={() => onExport('pdf')}
+        disabled={!jobs.length}
+        className="btn-ghost !min-h-[34px] !px-3 text-2xs disabled:opacity-40"
+      >
+        PDF
+      </button>
     </div>
   );
 }
 
-export function FilterBar({ jobs, filtered, query, setQuery, seniority, setSeniority, onlyFresh, setOnlyFresh, onlyRemote, setOnlyRemote }) {
+const SORTS = [
+  { id: 'relevance', label: 'Best match' },
+  { id: 'newest', label: 'Newest' },
+  { id: 'company', label: 'Company' },
+];
+
+export function FilterBar({
+  jobs,
+  filtered,
+  query,
+  setQuery,
+  seniority,
+  setSeniority,
+  workplace,
+  setWorkplace,
+  onlyFresh,
+  setOnlyFresh,
+  sort,
+  setSort,
+}) {
   const levels = useMemo(() => {
     const s = new Set();
-    for (const j of jobs) if (j.seniority) s.add(j.seniority);
-    return Array.from(s).slice(0, 8);
+    for (const j of jobs) {
+      const l = effectiveSeniority(j);
+      if (l) s.add(l);
+    }
+    return Array.from(s).sort().slice(0, 8);
+  }, [jobs]);
+
+  const places = useMemo(() => {
+    const s = new Set();
+    for (const j of jobs) {
+      const p = workplaceOf(j);
+      if (p) s.add(p);
+    }
+    return Array.from(s);
   }, [jobs]);
 
   return (
@@ -72,6 +117,7 @@ export function FilterBar({ jobs, filtered, query, setQuery, seniority, setSenio
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter results by title or company"
+            aria-label="Filter results by title or company"
             className="field !py-1.5 !pl-8 text-xs"
           />
         </div>
@@ -80,11 +126,7 @@ export function FilterBar({ jobs, filtered, query, setQuery, seniority, setSenio
 
       {levels.length ? (
         <div className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            onClick={() => setSeniority('')}
-            className={`chip !text-2xs ${seniority === '' ? 'chip-on' : ''}`}
-          >
+          <button type="button" onClick={() => setSeniority('')} aria-pressed={seniority === ''} className={`chip !text-2xs ${seniority === '' ? 'chip-on' : ''}`}>
             All levels
           </button>
           {levels.map((l) => (
@@ -92,6 +134,7 @@ export function FilterBar({ jobs, filtered, query, setQuery, seniority, setSenio
               type="button"
               key={l}
               onClick={() => setSeniority(seniority === l ? '' : l)}
+              aria-pressed={seniority === l}
               className={`chip !text-2xs ${seniority === l ? 'chip-on' : ''}`}
             >
               {l}
@@ -109,14 +152,33 @@ export function FilterBar({ jobs, filtered, query, setQuery, seniority, setSenio
         >
           Posted last 3 days
         </button>
-        <button
-          type="button"
-          onClick={() => setOnlyRemote(!onlyRemote)}
-          aria-pressed={onlyRemote}
-          className={`chip !text-2xs ${onlyRemote ? 'chip-on' : ''}`}
-        >
-          Remote only
-        </button>
+        {places.map((p) => (
+          <button
+            type="button"
+            key={p}
+            onClick={() => setWorkplace(workplace === p ? '' : p)}
+            aria-pressed={workplace === p}
+            className={`chip !text-2xs ${workplace === p ? 'chip-on' : ''}`}
+          >
+            {WORKPLACE_LABEL[p]}
+          </button>
+        ))}
+        <div className="ml-auto flex items-center gap-1">
+          <span className="label">Sort</span>
+          {SORTS.map((s) => (
+            <button
+              type="button"
+              key={s.id}
+              onClick={() => setSort(s.id)}
+              aria-pressed={sort === s.id}
+              className={`inline-flex h-7 min-h-[34px] items-center rounded-md px-2 text-2xs font-medium transition ${
+                sort === s.id ? 'bg-ink-900 text-white' : 'text-ink-400 hover:bg-surface-100 hover:text-ink-700'
+              }`}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );

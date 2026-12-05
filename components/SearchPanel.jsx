@@ -50,7 +50,7 @@ export default function SearchPanel({ form, setForm, onRun, onStop, status, runn
   const toggleLevel = (id) => {
     setForm((f) => ({
       ...f,
-      experience: f.experience.includes(id) ? f.experience.filter((x) => x !== id) : [...f.experience, id].sort(),
+      experience: f.experience.includes(id) ? f.experience.filter((x) => x !== id) : [...f.experience, id].sort((a, b) => a - b),
     }));
   };
 
@@ -84,7 +84,7 @@ export default function SearchPanel({ form, setForm, onRun, onStop, status, runn
       </div>
 
       <div className="space-y-6 p-5">
-        <Section step="01" title="What are you looking for?" hint="Job title, skill, or a boolean-ish phrase.">
+        <Section step="01" title="What are you looking for?" hint="A job title or a few skills. If nothing matches, we try closely related titles automatically.">
           <input
             className="field"
             placeholder="e.g. python backend engineer"
@@ -93,6 +93,7 @@ export default function SearchPanel({ form, setForm, onRun, onStop, status, runn
             maxLength={100}
             autoComplete="off"
             spellCheck={false}
+            aria-label="Job title or keywords"
           />
         </Section>
 
@@ -104,6 +105,7 @@ export default function SearchPanel({ form, setForm, onRun, onStop, status, runn
             onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
             maxLength={100}
             autoComplete="off"
+            aria-label="Location"
           />
           <div className="flex flex-wrap gap-1.5 pt-0.5">
             {POPULAR.map((p) => (
@@ -111,6 +113,7 @@ export default function SearchPanel({ form, setForm, onRun, onStop, status, runn
                 type="button"
                 key={p}
                 onClick={() => setForm((f) => ({ ...f, location: p }))}
+                aria-pressed={form.location === p}
                 className={`chip ${form.location === p ? 'chip-on' : ''}`}
               >
                 {p.split(',')[0]}
@@ -169,7 +172,7 @@ export default function SearchPanel({ form, setForm, onRun, onStop, status, runn
           </Section>
         </div>
 
-        <Section step="06" title="How many results?" hint="10 per page. 200+ resumes automatically.">
+        <Section step="06" title="How many results?" hint="Postings are read ten per page; 100+ takes a few minutes.">
           <div className="flex flex-wrap gap-1.5">
             {COUNTS.map((c) => (
               <button
@@ -189,10 +192,15 @@ export default function SearchPanel({ form, setForm, onRun, onStop, status, runn
           <div className="space-y-3">
             <div>
               <div className="flex items-center justify-between text-xs">
-                <span className="text-ink-500">Pacing</span>
-                <span className="font-mono text-2xs text-ink-400">{form.pace} ms · {paceLabel}</span>
+                <label htmlFor="pace" className="text-ink-500">
+                  Pacing
+                </label>
+                <span className="font-mono text-2xs text-ink-400">
+                  {form.pace} ms · {paceLabel}
+                </span>
               </div>
               <input
+                id="pace"
                 type="range"
                 min="800"
                 max="4000"
@@ -200,32 +208,26 @@ export default function SearchPanel({ form, setForm, onRun, onStop, status, runn
                 value={form.pace}
                 onChange={(e) => setForm((f) => ({ ...f, pace: Number(e.target.value) }))}
                 className="mt-2 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-surface-200 accent-accent-500"
-                aria-label="Request pacing in milliseconds"
               />
             </div>
 
             <div className="rounded-lg border border-surface-200 bg-surface-50/60 p-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-3">
                 <div>
                   <span className="block text-sm font-medium text-ink-900">Title match</span>
                   <span className="block text-xs text-ink-400">
-                    {form.loose
-                      ? 'Related titles too (Web Scraper for Data Scraper)'
-                      : 'Only titles that match your keywords closely'}
+                    {form.loose ? 'Related titles too (Web Scraper for Data Scraper)' : 'Only titles that match your keywords closely'}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setForm((f) => ({ ...f, loose: !f.loose }))}
                   aria-pressed={Boolean(form.loose)}
-                  className={`relative h-6 w-11 shrink-0 rounded-full transition ${
-                    form.loose ? 'bg-ink-900' : 'bg-surface-300'
-                  }`}
+                  aria-label="Include related job titles"
+                  className={`relative h-6 w-11 shrink-0 rounded-full transition ${form.loose ? 'bg-ink-900' : 'bg-surface-300'}`}
                 >
                   <span
-                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
-                      form.loose ? 'left-[1.375rem]' : 'left-0.5'
-                    }`}
+                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${form.loose ? 'left-[1.375rem]' : 'left-0.5'}`}
                   />
                 </button>
               </div>
@@ -236,7 +238,7 @@ export default function SearchPanel({ form, setForm, onRun, onStop, status, runn
                 type="checkbox"
                 checked={form.details}
                 onChange={(e) => setForm((f) => ({ ...f, details: e.target.checked }))}
-                className="mt-0.5 h-4 w-4 rounded border-surface-300 text-accent-500 accent-accent-500"
+                className="mt-0.5 h-4 w-4 rounded border-surface-300 accent-accent-500"
               />
               <span>
                 <span className="block text-sm font-medium text-ink-900">Deep detail</span>
@@ -253,7 +255,7 @@ export default function SearchPanel({ form, setForm, onRun, onStop, status, runn
         <button
           type="submit"
           disabled={!busy && !form.keywords.trim()}
-          className={`w-full ${busy ? 'btn-ghost' : 'btn-primary'}`}
+          className={`w-full ${busy ? 'btn-ghost' : 'btn-primary'} disabled:cursor-not-allowed disabled:opacity-50`}
         >
           {busy ? (
             <>
@@ -268,11 +270,8 @@ export default function SearchPanel({ form, setForm, onRun, onStop, status, runn
               Scrape jobs
             </>
           )}
-          {!busy && <span className="ml-1 font-mono text-2xs opacity-60">↵</span>}
         </button>
-        <p className="mt-2 text-center text-2xs text-ink-300">
-          Streaming live · resumable on time-out · no account needed
-        </p>
+        <p className="mt-2 text-center text-2xs text-ink-300">Streaming live · resumable on time-out · no account needed</p>
       </div>
     </form>
   );
