@@ -224,10 +224,10 @@ export default function SearchPanel({ form, setForm, onRun, onStop, status, runn
                   onClick={() => setForm((f) => ({ ...f, loose: !f.loose }))}
                   aria-pressed={Boolean(form.loose)}
                   aria-label="Include related job titles"
-                  className={`relative h-6 w-11 shrink-0 rounded-full transition ${form.loose ? 'bg-ink-900' : 'bg-surface-300'}`}
+                  className={`relative h-7 w-12 shrink-0 rounded-full transition ${form.loose ? 'bg-ink-900' : 'bg-surface-300'}`}
                 >
                   <span
-                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${form.loose ? 'left-[1.375rem]' : 'left-0.5'}`}
+                    className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${form.loose ? 'left-[1.625rem]' : 'left-1'}`}
                   />
                 </button>
               </div>
