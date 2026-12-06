@@ -1,9 +1,10 @@
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://jobintel-pi.vercel.app';
+import { siteUrl } from '@/lib/site-url';
 
-export default function sitemap() {
+export default async function sitemap() {
+  const base = await siteUrl();
   return [
     {
-      url: `${SITE_URL}/`,
+      url: `${base}/`,
       lastModified: new Date(),
       changeFrequency: 'daily',
       priority: 1,

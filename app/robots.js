@@ -1,9 +1,10 @@
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://jobintel-pi.vercel.app';
+import { siteUrl } from '@/lib/site-url';
 
-export default function robots() {
+export default async function robots() {
+  const base = await siteUrl();
   return {
     rules: [{ userAgent: '*', allow: '/', disallow: ['/api/'] }],
-    sitemap: `${SITE_URL}/sitemap.xml`,
-    host: SITE_URL,
+    sitemap: `${base}/sitemap.xml`,
+    host: base,
   };
 }

@@ -2,7 +2,7 @@
 
 Live LinkedIn job intelligence — a resumable, self-healing crawler with a streaming UI.
 
-**Live:** https://jobintel-pi.vercel.app
+**Live:** https://jobintel-v2.vercel.app
 
 ## What it does
 
