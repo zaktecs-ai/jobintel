@@ -37,18 +37,38 @@ lib/verify*.mjs         offline, freshness and live verification harnesses
 ## Filters
 
 `f_TPR` (any / 24h / week / month), `f_E` (six seniority tiers), `f_WT` (on-site / remote / hybrid),
-plus client-side text, seniority, 3-day freshness and remote filters.
+plus client-side text, seniority, 3-day freshness and workplace filters. Export the current set to
+CSV, JSON or PDF.
 
 Freshness is verified against LinkedIn's own dates: a 24h filter returns only cards ≤1 day old, a
 week filter ≤7 days — measured on real responses, not assumed.
 
+## How results stay relevant
+
+LinkedIn's keyword search matches the query anywhere in the posting body, so `data scraper` comes
+back as Sales Development Representatives. Two layers fix that:
+
+1. **Query plans** (`lib/queryplan.js`) — the first plan is always the user's exact words. If it
+   under-delivers, closely related titles run next (`data scraper` → `web scraping` → `data
+   extraction`). Each plan is scored with the *user's* query, so broadening never means unrelated
+   jobs.
+2. **Title scoring** (`lib/relevance.js`) — whole-word tokens, short words included (`sql`, `qa`,
+   `ios`, `c#`), `.js` folded (`react.js` = `react`), seniority noise ignored (`Junior Python
+   Developer` matches `python developer`), and bands: exact 1.0, strong 0.95, related 0.55–0.62.
+   Strict shows ≥0.90; the "related titles" toggle drops to 0.55.
+
+The crawl advances on **postings scanned**, not matches kept, so a filtered query finishes in
+seconds and reports `N scanned · M matched` instead of hanging.
+
 ## Verification
 
 ```bash
-node lib/verify.mjs            # 40 parser / URL / salary / governor assertions
-node lib/verify-freshness.mjs  # 30 date + label + window assertions
-node lib/verify-live.mjs "software engineer" "United States"   # live filter audit
+npm test                        # 207 assertions, no network
 ```
+
+Covers relevance (including short words, `.js`, seniority noise), freshness, workplace, seniority
+inference, query plans, the governor/`runSearch` contract (429 storms, empty offsets, page caps)
+and export escaping (CSV formula injection).
 
 ## Local development
 
@@ -60,6 +80,7 @@ npm run build && npm start
 
 ## Notes
 
-LinkedIn's guest index is public and rate-limited. Pacing defaults to 1400 ms between requests;
-raise it if you see sustained 429s. This project reads public postings only — it does not log in,
+LinkedIn's guest index is public and rate-limited. Pacing defaults to 1400 ms between requests and
+the governor caps its own backoff at 8 s; raise the pacing setting if you see sustained 429s. A
+`blocked` stop reason means three or more consecutive throttles — wait a few minutes. This project reads public postings only — it does not log in,
 store personal data, or bypass an authentication wall.

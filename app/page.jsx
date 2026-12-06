@@ -7,10 +7,10 @@ import JobCard from '@/components/JobCard';
 import { SkeletonList } from '@/components/Skeleton';
 import { Toolbar, FilterBar } from '@/components/ResultsToolbar';
 import { useJobStream } from '@/lib/useJobStream';
-import { downloadCSV, downloadJSON } from '@/lib/export';
+import { downloadCSV, downloadJSON, downloadPDF } from '@/lib/export';
 import { freshnessMs, isFreshWithin } from '@/lib/freshness';
 import { matchesWorkplace } from '@/lib/workplace';
-import { matchesSeniority, describeLevels } from '@/lib/seniority';
+import { matchesSeniority, effectiveSeniority } from '@/lib/seniority';
 
 const DEFAULT_FORM = {
   keywords: '',
@@ -22,20 +22,27 @@ const DEFAULT_FORM = {
   details: true,
   pace: 1400,
   relevance: 'strict',
+  loose: false,
 };
 
-const SORTS = [
-  { id: 'relevance', label: 'Relevance' },
-  { id: 'newest', label: 'Newest' },
-  { id: 'company', label: 'Company' },
-];
+/** Sort keys: the value we sort on, per mode. */
+const comparators = {
+  relevance: (a, b) => (b.matchScore || 0) - (a.matchScore || 0) || freshnessMs(b) - freshnessMs(a),
+  newest: (a, b) => freshnessMs(b) - freshnessMs(a),
+  company: (a, b) =>
+    String(a.company || '').localeCompare(String(b.company || ''), 'en', { sensitivity: 'base' }) ||
+    String(a.title || '').localeCompare(String(b.title || ''), 'en', { sensitivity: 'base' }),
+};
+
+/** Levels as the filter bar compares them: normalised, lower-case. */
+const levelKey = (job) => effectiveSeniority(job).toLowerCase();
 
 export default function Page() {
   const [form, setForm] = useState(DEFAULT_FORM);
   const [query, setQuery] = useState('');
   const [seniority, setSeniority] = useState('');
+  const [workplace, setWorkplace] = useState('');
   const [onlyFresh, setOnlyFresh] = useState(false);
-  const [onlyRemote, setOnlyRemote] = useState(false);
   const [sort, setSort] = useState('relevance');
   const [showRelated, setShowRelated] = useState(false);
 
@@ -44,46 +51,39 @@ export default function Page() {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    let out = jobs.filter((j) => {
-      // LinkedIn's own f_E filter over-returns (an Entry request came back 40% Mid-Senior), so
-      // the requested tiers are enforced here against each posting's real seniority.
-      if (!matchesSeniority(j.seniority, form.experience)) return false;
+    const out = jobs.filter((j) => {
+      // LinkedIn's f_E over-returns, so the requested tiers are enforced on the real level.
+      if (!matchesSeniority(effectiveSeniority(j), form.experience)) return false;
       if (q && !`${j.title} ${j.company}`.toLowerCase().includes(q)) return false;
-      if (seniority && j.seniority !== seniority) return false;
+      if (seniority && levelKey(j) !== seniority.toLowerCase()) return false;
+      if (workplace && !matchesWorkplace(j, workplace)) return false;
       if (onlyFresh && !isFreshWithin(j, 3)) return false;
-      if (onlyRemote && !matchesWorkplace(j, 'remote')) return false;
       return true;
     });
-    if (sort === 'newest') {
-      // Sort on the real timestamp, not the string: cards carry both the ISO date and a
-      // human label ("5 hours ago"), and only the label reveals sub-day freshness. Cards with
-      // no date at all go last rather than first.
-      out = out.slice().sort((a, b) => freshnessMs(b) - freshnessMs(a));
-    } else if (sort === 'company') {
-      out = out.slice().sort((a, b) => String(a.company || '').localeCompare(String(b.company || ''), 'en', { sensitivity: 'base' }));
-    }
-    return out;
-  }, [jobs, query, seniority, onlyFresh, onlyRemote, sort, form.experience]);
+    return out.slice().sort(comparators[sort] || comparators.relevance);
+  }, [jobs, query, seniority, workplace, onlyFresh, sort, form.experience]);
 
   const busy = status === 'running' || status === 'paused';
-  const showSkeleton = busy && jobs.length < Math.min(form.maxResults, 10);
+  const showSkeleton = busy && jobs.length === 0;
 
   const onExport = (kind) => {
     const stamp = new Date().toISOString().slice(0, 10);
-    const safe = (form.keywords || 'jobs').replace(/[^a-z0-9]+/gi, '-').toLowerCase().slice(0, 40);
-    if (kind === 'csv') downloadCSV(filtered, `jobintel-${safe}-${stamp}.csv`);
-    else downloadJSON(filtered, `jobintel-${safe}-${stamp}.json`);
+    const safe = (form.keywords || 'jobs').replace(/[^a-z0-9]+/gi, '-').toLowerCase().slice(0, 40) || 'jobs';
+    const base = `jobintel-${safe}-${stamp}`;
+    if (kind === 'csv') downloadCSV(filtered, `${base}.csv`);
+    else if (kind === 'json') downloadJSON(filtered, `${base}.json`);
+    else downloadPDF(filtered, `${base}.pdf`, { keywords: form.keywords });
   };
 
-  // "Show related titles" re-runs the same query with the relaxed threshold.
+  // "Show related titles" re-runs the same query at the relaxed threshold.
   useEffect(() => {
     if (!showRelated) return;
     setShowRelated(false);
-    start({ ...form, relevance: 'broad' });
+    start({ ...form, relevance: 'broad', loose: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showRelated]);
 
-  // keyboard: "/" focuses filter, Esc stops a run
+  // Esc stops a run.
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === 'Escape' && busy) stop();
@@ -91,6 +91,8 @@ export default function Page() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [busy, stop]);
+
+  const noMatchBecauseOffTopic = !filtered.length && jobs.length === 0 && (stats?.fetched || 0) > 0;
 
   return (
     <div className="mx-auto w-full max-w-[1200px] px-4 pb-16 pt-4 sm:px-6">
@@ -111,9 +113,9 @@ export default function Page() {
         <div className="hidden items-center gap-4 font-mono text-2xs text-ink-400 sm:flex">
           <span className="inline-flex items-center gap-1.5">
             <span className={`h-1.5 w-1.5 rounded-full ${busy ? 'bg-moss-500 animate-pulsedot' : 'bg-ink-300'}`} />
-            {busy ? 'streaming' : 'idle'}
+            {busy ? 'streaming' : status === 'done' ? 'complete' : 'idle'}
           </span>
-          <span>v1.0</span>
+          <span>v1.1</span>
         </div>
       </header>
 
@@ -123,8 +125,8 @@ export default function Page() {
           Every live posting, <span className="text-ink-400">read in seconds.</span>
         </h1>
         <p className="mt-3 max-w-[58ch] text-sm leading-relaxed text-ink-500">
-          JobIntel streams LinkedIn&apos;s public job index straight into your browser — filter by seniority,
-          workplace and recency, then export the whole set. No account, no queue, no refresh.
+          JobIntel streams LinkedIn&apos;s public job index straight into your browser — filter by seniority, workplace
+          and recency, then export to CSV, JSON or PDF. No account, no queue, no refresh.
         </p>
       </section>
 
@@ -137,8 +139,13 @@ export default function Page() {
             onRun={(q) => {
               setQuery('');
               setSeniority('');
+              setWorkplace('');
+              setOnlyFresh(false);
+              setSort('relevance');
               start({ ...q, relevance: q.loose ? 'broad' : 'strict' });
-              setTimeout(() => listRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 120);
+              if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                setTimeout(() => listRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 120);
+              }
             }}
             onStop={stop}
             status={status}
@@ -151,17 +158,21 @@ export default function Page() {
           <StatusBar status={status} progress={progress} stats={stats} jobs={jobs.length} onStop={stop} />
 
           {error ? (
-            <div className="card border-ember-100 bg-ember-100/40 px-4 py-3">
+            <div className="card border-ember-100 bg-ember-100/40 px-4 py-3" role="alert">
               <p className="text-sm font-medium text-ember-500">{error}</p>
-              <p className="mt-1 text-xs text-ink-500">
-                The crawler keeps what it already collected. Press “Scrape jobs” to run again — it starts fresh.
-              </p>
             </div>
           ) : null}
 
           {jobs.length ? (
             <>
-              <Toolbar jobs={filtered} total={form.maxResults} keyword={form.keywords} onExport={onExport} rejected={stats?.rejected || 0} />
+              <Toolbar
+                jobs={filtered}
+                total={form.maxResults}
+                keyword={form.keywords}
+                onExport={onExport}
+                rejected={stats?.rejected || 0}
+                fetched={stats?.fetched || progress.fetched}
+              />
               <FilterBar
                 jobs={jobs}
                 filtered={filtered.length}
@@ -169,29 +180,13 @@ export default function Page() {
                 setQuery={setQuery}
                 seniority={seniority}
                 setSeniority={setSeniority}
+                workplace={workplace}
+                setWorkplace={setWorkplace}
                 onlyFresh={onlyFresh}
                 setOnlyFresh={setOnlyFresh}
-                onlyRemote={onlyRemote}
-                setOnlyRemote={setOnlyRemote}
+                sort={sort}
+                setSort={setSort}
               />
-              <div className="flex items-center gap-2 px-1">
-                <span className="label">Sort</span>
-                {SORTS.map((s) => (
-                  <button
-                    type="button"
-                    key={s.id}
-                    onClick={() => setSort(s.id)}
-                    aria-pressed={sort === s.id}
-                    className={`inline-flex h-7 items-center rounded-md px-2 text-2xs font-medium transition ${
-                      sort === s.id
-                        ? 'bg-ink-900 text-white'
-                        : 'text-ink-400 hover:bg-surface-100 hover:text-ink-700'
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
               <div className="space-y-3">
                 {filtered.map((job, i) => (
                   <JobCard key={job.id} job={job} index={i} keyword={form.keywords} />
@@ -199,25 +194,10 @@ export default function Page() {
               </div>
               {!filtered.length ? (
                 <div className="card px-4 py-10 text-center">
-                  {jobs.length === 1 && stats?.rejected > 0 ? (
-                    <>
-                      <p className="text-sm font-medium text-ink-900">
-                        No posting matched “{form.keywords}” closely
-                      </p>
-                      <p className="mx-auto mt-1 max-w-[46ch] text-xs leading-relaxed text-ink-400">
-                        LinkedIn returned {stats.rejected} postings for that keyword, but none of their
-                        titles actually describe the role. Try related titles instead.
-                      </p>
-                      <button type="button" onClick={() => setShowRelated(true)} className="btn-ghost mx-auto mt-4 text-xs">
-                        Show related titles
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <p className="text-sm font-medium text-ink-900">No jobs match those filters</p>
-                      <p className="mt-1 text-xs text-ink-400">Clear the filter chips to see all {jobs.length} results.</p>
-                    </>
-                  )}
+                  <p className="text-sm font-medium text-ink-900">No jobs match those filters</p>
+                  <p className="mt-1 text-xs text-ink-400">
+                    Clear the filter chips to see all {jobs.length} results.
+                  </p>
                 </div>
               ) : null}
             </>
@@ -225,12 +205,30 @@ export default function Page() {
             <>
               <div className="flex items-center gap-2 px-1 text-2xs text-ink-400">
                 <span className="h-1.5 w-1.5 rounded-full bg-moss-500 animate-pulsedot" />
-                Crawling page 1 · results stream in as they arrive
+                Scanning LinkedIn — matching titles appear as they are found
               </div>
               <SkeletonList count={4} />
             </>
+          ) : noMatchBecauseOffTopic ? (
+            <div className="card px-6 py-10 text-center">
+              <p className="text-sm font-medium text-ink-900">No posting matched “{form.keywords}” closely</p>
+              <p className="mx-auto mt-1 max-w-[48ch] text-xs leading-relaxed text-ink-400">
+                We scanned {stats.fetched} postings and tried {Math.max(1, stats.plansRun || 1)} search
+                {Math.max(1, stats.plansRun || 1) > 1 ? 'es' : ''} — none of the titles describe that role. Related titles
+                will be closer.
+              </p>
+              <button type="button" onClick={() => setShowRelated(true)} className="btn-ghost mx-auto mt-4 text-xs">
+                Show related titles
+              </button>
+            </div>
           ) : (
-            <EmptyState onDemo={() => start({ ...DEFAULT_FORM, keywords: 'python developer', maxResults: 25 })} />
+            <EmptyState
+              onDemo={() => {
+                const demo = { ...DEFAULT_FORM, keywords: 'react developer', maxResults: 25 };
+                setForm(demo);
+                start(demo);
+              }}
+            />
           )}
 
           {log.length && status !== 'idle' ? (
